@@ -10,7 +10,7 @@ env:
   AWS_REGION: ap-southeast-2
   ECR_REPOSITORY: repopulse
   ECS_CLUSTER: repopulse-cluster
-  ECS_SERVICE: repopulse-service
+  ECS_SERVICE: repopulse-task-service-bd8bb2n8
   ECS_TASK_DEFINITION: task-definition.json
   CONTAINER_NAME: repopulse-app
 
