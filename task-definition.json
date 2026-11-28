@@ -6,11 +6,11 @@
   ],
   "cpu": "256",
   "memory": "512",
-  "executionRoleArn": "arn:aws:iam::ACCOUNT_ID:role/ecsTaskExecutionRole",
+  "executionRoleArn": "arn:aws:iam::073500473864:role/ecsTaskExecutionRole",
   "containerDefinitions": [
     {
       "name": "repopulse-app",
-      "image": "ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/repopulse:latest",
+      "image": "073500473864.dkr.ecr.ap-southeast-2.amazonaws.com/repopulse:latest",
       "essential": true,
       "portMappings": [
         {
@@ -29,7 +29,7 @@
         "logDriver": "awslogs",
         "options": {
           "awslogs-group": "/ecs/repopulse-task",
-          "awslogs-region": "us-east-1",
+          "awslogs-region": "ap-southeast-2",
           "awslogs-stream-prefix": "ecs"
         }
       }
