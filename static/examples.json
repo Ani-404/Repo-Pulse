@@ -1,0 +1,187 @@
+{
+  "date": "Sun, 13 Dec 2026 14:04:03 GMT",
+  "discover": [
+    {
+      "repo": "google/esmeralda",
+      "number": 360,
+      "title": "chore(mcp): remove the register_mcp.py local-exec; the native Agent Registry resource already registers MCP servers",
+      "labels": [
+        "good first issue",
+        "area/platform",
+        "type/hardening"
+      ],
+      "updated": "2026-12-13T14:03:06Z",
+      "comments": 1
+    },
+    {
+      "repo": "enthought/comtypes",
+      "number": 1044,
+      "title": "Document name collisions in generated modules.",
+      "labels": [
+        "shared_info",
+        "good first issue"
+      ],
+      "updated": "2026-12-13T14:02:57Z",
+      "comments": 0
+    },
+    {
+      "repo": "fib-international/structuralcodes",
+      "number": 283,
+      "title": "Add further profiles database.",
+      "labels": [
+        "enhancement",
+        "good first issue"
+      ],
+      "updated": "2026-12-13T14:02:33Z",
+      "comments": 2
+    },
+    {
+      "repo": "scoifa/.github",
+      "number": 14,
+      "title": "Create a privacy-preserving project update template",
+      "labels": [
+        "documentation",
+        "good first issue",
+        "help wanted",
+        "difficulty: beginner",
+        "priority: medium",
+        "community"
+      ],
+      "updated": "2026-12-13T13:53:42Z",
+      "comments": 0
+    },
+    {
+      "repo": "gabrielkasmi/deeppvmapper",
+      "number": 8,
+      "title": "feat: extend pipeline coverage to overseas France (DROM)",
+      "labels": [
+        "enhancement",
+        "good first issue"
+      ],
+      "updated": "2026-12-13T13:53:16Z",
+      "comments": 0
+    },
+    {
+      "repo": "opencodeiiita/RAGUnderPressure",
+      "number": 1,
+      "title": "[Task 01] Welcome to RAG Under Pressure \u2014 Make Your First Contribution",
+      "labels": [
+        "Points: 10",
+        "documentation",
+        "good first issue",
+        "open-for-all"
+      ],
+      "updated": "2026-12-13T13:51:32Z",
+      "comments": 1
+    },
+    {
+      "repo": "anchalmaurya-dev/PYHTON_PRACTICE_HUB",
+      "number": 1,
+      "title": "Add Beginner-Level Python Practice Questions",
+      "labels": [
+        "bug",
+        "documentation",
+        "enhancement",
+        "help wanted",
+        "good first issue"
+      ],
+      "updated": "2026-12-13T13:50:07Z",
+      "comments": 0
+    },
+    {
+      "repo": "hffgzktbcc-blip/deckstream",
+      "number": 91,
+      "title": "Translate community/START_HERE.md and GLOSSARY.md (translation pilot)",
+      "labels": [
+        "documentation",
+        "help wanted",
+        "good first issue",
+        "area: docs",
+        "translation"
+      ],
+      "updated": "2026-12-13T13:49:16Z",
+      "comments": 1
+    },
+    {
+      "repo": "oppia/oppia",
+      "number": 21970,
+      "title": "Implement missing domain objects with full `validate()` function.",
+      "labels": [
+        "backend",
+        "good first issue",
+        "enhancement",
+        "Impact: Medium",
+        "Work: Low"
+      ],
+      "updated": "2026-12-13T13:46:33Z",
+      "comments": 349
+    },
+    {
+      "repo": "nvaccess/nvda",
+      "number": 18030,
+      "title": "Remove alt+a and alt+c conflicts in NVDA's settings dialog (leave these for the apply button and moving focus to category list)",
+      "labels": [
+        "p5",
+        "ux",
+        "good first issue",
+        "triaged"
+      ],
+      "updated": "2026-12-13T13:44:37Z",
+      "comments": 3
+    }
+  ],
+  "compare": [
+    {
+      "repo": "fastapi/fastapi",
+      "status": "Recent",
+      "pushed": "2026-12-11T22:44:54Z",
+      "stars": 105361,
+      "license": "MIT",
+      "release": "0.168.0",
+      "released": "2026-12-11T22:44:55Z",
+      "sample": 9,
+      "closed": 9
+    },
+    {
+      "repo": "pallets/flask",
+      "status": "Check activity",
+      "pushed": "2026-10-30T15:05:22Z",
+      "stars": 74616,
+      "license": "BSD-3-Clause",
+      "release": "3.1.3",
+      "released": "2026-02-19T05:01:30Z",
+      "sample": 34,
+      "closed": 33
+    }
+  ],
+  "audit": {
+    "registry": "PyPI",
+    "skipped": 0,
+    "packages": [
+      {
+        "package": "fastapi",
+        "repo": "fastapi/fastapi",
+        "status": "Recent",
+        "pushed": "2026-12-11T22:44:54Z",
+        "stars": 105361,
+        "license": "MIT"
+      },
+      {
+        "package": "Flask",
+        "repo": "pallets/flask",
+        "status": "Check activity",
+        "pushed": "2026-10-30T15:05:22Z",
+        "stars": 74616,
+        "license": "BSD-3-Clause"
+      },
+      {
+        "package": "requests",
+        "repo": "psf/requests",
+        "status": "Recent",
+        "pushed": "2026-12-07T16:54:11Z",
+        "stars": 54838,
+        "license": "Apache-2.0"
+      }
+    ]
+  }
+}

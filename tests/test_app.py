@@ -1,95 +1,121 @@
-from unittest.mock import AsyncMock, patch
+from datetime import datetime, timezone
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app import app
-from train import FEATURE_NAMES, train
+from services import package_names, project_repo
 
 
-@pytest.fixture(scope="module", autouse=True)
-def trained_model():
-    train()
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "local-test")
+    with TestClient(app) as browser:
+        calls = []
+
+        async def fake_get(url, *, headers, params):
+            calls.append((url, params))
+            req = httpx.Request("GET", url)
+            if url.startswith("https://pypi.org/"):
+                assert not headers
+                return httpx.Response(200, request=req, json={"info": {"project_urls": {"Source": "https://github.com/a/b"}}})
+            if url.startswith("https://registry.npmjs.org/"):
+                assert not headers
+                return httpx.Response(200, request=req, json={"repository": {"url": "git+https://github.com/c/d.git"}})
+            assert headers["Authorization"] == "Bearer local-test"
+            if url.endswith("/search/issues"):
+                if "limited" in params["q"]:
+                    return httpx.Response(429)
+                issue = dict(repository_url="https://api.github.com/repos/a/b", state="open",
+                             title="Add tests", number=4, labels=[{"name": "help wanted"}],
+                             updated_at="2026-12-12T00:00:00Z", comments=1)
+                return httpx.Response(200, request=req, json={"items": [
+                    issue, {**issue, "number": 5}, {**issue, "state": "closed"},
+                    {**issue, "assignees": ["dev"]}, {**issue, "pull_request": {"id": 1}},
+                ]})
+            if url.endswith("/issues"):
+                return httpx.Response(200, request=req, json=[{"state": "closed", "pull_request": {}},
+                                                 {"state": "open"}, {"state": "closed"}])
+            if url.endswith("/releases/latest") or url.endswith("missing"):
+                return httpx.Response(404)
+            if url.endswith("/down"):
+                raise httpx.ConnectError("offline", request=req)
+            return httpx.Response(200, request=req, json={
+                "private": url.endswith("private"), "archived": url.endswith("c/d"),
+                "full_name": url.split("/repos/")[-1], "stargazers_count": 100,
+                "pushed_at": datetime.now(timezone.utc).isoformat(),
+            })
+
+        monkeypatch.setattr(app.state.service.http, "get", fake_get)
+        yield browser, calls
 
 
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as test_client:
-        yield test_client
+def test_demo_without_upstream(client):
+    browser, calls = client
+    assert browser.get("/health").json() == {"status": "healthy"}
+    assert "Find your next contribution" in browser.get("/").text
+    sample = browser.get("/static/examples.json").json()
+    assert sample["discover"] and len(sample["compare"]) == 2 and sample["audit"]["packages"]
+    assert not calls
 
 
-def test_index_page(client):
-    response = client.get("/")
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-    assert "RepoPulse" in response.text
+def test_discovery_filters_and_cache(client):
+    browser, calls = client
+    for _ in range(2):
+        issues = browser.post("/api/discover", json={"query": "tests", "language": "Python"}).json()
+        assert [i["number"] for i in issues] == [4]
+    assert len(calls) == 1
+    query = calls[0][1]["q"]
+    assert "no:assignee" in query and "language:Python" in query and 'label:"good first issue"' in query
+    issues = browser.post("/api/discover", json={"repo": "a/b", "label": ""}).json()
+    assert [i["number"] for i in issues] == [4, 5]
+    assert "repo:a/b" in calls[-1][1]["q"]
+    assert browser.post("/api/discover", json={"query": "limited"}).status_code == 429
 
 
-def test_health(client):
-    response = client.get("/health")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "healthy"
-    assert data["model_loaded"] is True
+def test_comparison(client):
+    browser, _ = client
+    rows = browser.post("/api/compare", json={"repos": ["https://github.com/a/b.git", "c/d"]}).json()
+    assert [r["status"] for r in rows] == ["Recent", "Archived"]
+    assert rows[0]["sample"] == 2 and rows[0]["closed"] == 1
+    assert rows[0]["release"] is None
 
 
-def test_predict_with_direct_features(client):
-    # Vector: [days_push, commits, close_rate, open_issues, stars, forks, readme, contrib, lic, coc, good_first]
-    thriving_vector = [1.5, 12.0, 0.85, 25, 45000, 8000, 1, 1, 1, 1, 1]
-    response = client.post("/predict", json={"features": thriving_vector})
-    assert response.status_code == 200
-    data = response.json()
-    assert "health_tier" in data
-    assert "health_score" in data
-    assert data["health_tier"] in [
-        "Thriving & Welcoming",
-        "Healthy & Maintained",
-        "Developing / Small Community",
-        "Stale / High Risk",
-    ]
-    assert 0.0 <= data["health_score"] <= 100.0
-    assert len(data["insights"]) > 0
+@pytest.mark.parametrize("bad", ["other/missing", "other/private", "other/down"])
+def test_partial_failures(client, bad):
+    browser, _ = client
+    good, bad = browser.post("/api/compare", json={"repos": ["a/b", bad]}).json()
+    assert good["repo"] == "a/b" and "error" in bad
 
 
-@patch("app.extract_github_features", new_callable=AsyncMock)
-def test_predict_with_repo_url_mocked(mock_extract, client):
-    mock_extract.return_value = {
-        "repo_name": "pallets/flask",
-        "days_since_last_push": 2.0,
-        "avg_weekly_commits": 8.5,
-        "issue_close_rate": 0.78,
-        "open_issues_count": 42,
-        "stars_count": 68000,
-        "forks_count": 16000,
-        "has_readme": 1,
-        "has_contributing": 1,
-        "has_license": 1,
-        "has_code_of_conduct": 1,
-        "has_good_first_issues": 1,
-    }
-
-    response = client.post(
-        "/predict", json={"repo_url": "https://github.com/pallets/flask"}
-    )
-    assert response.status_code == 200
-    data = response.json()
-    assert data["repo"] == "pallets/flask"
-    assert data["health_tier"] in ["Thriving & Welcoming", "Healthy & Maintained"]
-    assert data["health_score"] >= 70.0
-    assert data["confidence"] > 0.0
-    mock_extract.assert_called_once_with("pallets", "flask")
+@pytest.mark.parametrize("repos", [["a/b", "A/B"], ["other"], ["a/b", "../bad"], ["a/b", "https://other.org/a/b"]])
+def test_bad_repos(client, repos):
+    browser, calls = client
+    assert browser.post("/api/compare", json={"repos": repos}).status_code == 422
+    assert not calls
 
 
-def test_predict_invalid_feature_length(client):
-    response = client.post("/predict", json={"features": [1.0, 2.0]})
-    assert response.status_code == 422
+def test_audit(client):
+    browser, calls = client
+    audit = browser.post("/api/audit", json={"manifest": "foo[bar]>=1 # demo\n-r local\nFoo\n"}).json()
+    assert audit["skipped"] == 1 and audit["packages"][0]["repo"] == "a/b"
+    audit = browser.post("/api/audit", json={"manifest": '{"dependencies":{"@team/foo":"^2"}}'}).json()
+    assert audit["packages"][0]["status"] == "Archived"
+    assert any("@team%2Ffoo" in url for url, _ in calls)
 
 
-def test_predict_empty_request(client):
-    response = client.post("/predict", json={})
-    assert response.status_code == 422
+@pytest.mark.parametrize("manifest", ["", "{}", "{oops", "-r packages.txt", "pkg @ https://example.org/private"])
+def test_bad_manifests(client, manifest):
+    browser, calls = client
+    assert browser.post("/api/audit", json={"manifest": manifest}).status_code == 422
+    assert not calls
 
 
-def test_predict_invalid_repo_url(client):
-    response = client.post("/predict", json={"repo_url": "invalid-url"})
-    assert response.status_code == 422
+def test_audit_limit_and_source_selection():
+    _, names, skipped = package_names("\n".join("pkg" + str(n) for n in range(15)))
+    assert len(names) == 10 and skipped == 5
+    repo = project_repo("PyPI", {"info":{"project_urls":{
+        "Homepage":"https://github.com/a/docs", "Source code":"https://github.com/a/b/tree/main"}}})
+    assert repo == "a/b"
+    assert project_repo("npm", {"repository":"https://example.org/a/b"}) is None

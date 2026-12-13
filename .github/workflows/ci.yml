@@ -30,13 +30,13 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Train model
-        run: python train.py
+        run: pip install -r requirements-dev.txt
 
       - name: Run tests
         run: pytest -v
+
+      - name: Check dashboard JavaScript
+        run: node --check static/app.js
 
   # ─────────────────────────────────────────────
   # Job 2: Build image, push to ECR & deploy to ECS Fargate

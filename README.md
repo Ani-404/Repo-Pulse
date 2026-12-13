@@ -1,127 +1,47 @@
-# RepoPulse — GitHub Repository Health & Welcomeness Scorer (Tiny MLOps)
+# RepoPulse
 
-A production-grade MLOps project that scores GitHub repositories for open-source health, maintenance velocity, and contributor readiness. When a user pastes a repository URL or submits metric features, the service fetches live signals from the GitHub REST API and runs a calibrated machine learning pipeline to return an overall health score (0–100), tier classification, and actionable maintainer insights.
+Find a first contribution, compare open-source projects and check the maintenance activity of the packages you use.
 
-```mermaid
-flowchart LR
-    A["git push → main"] --> B["GitHub Actions CI\n(pytest & train)"]
-    B --> C["Docker Build\n(model baked in)"]
-    C --> D["Amazon ECR\n(container registry)"]
-    D --> E["ECS Fargate Task\n(serverless container)"]
-    E --> F["Application Load Balancer\n(public HTTPS URL)"]
+## Run locally
+
+```sh
+docker compose -p repopulse-verify up --build -d
 ```
 
----
+Open [RepoPulse](http://localhost:8000) or [the API docs](http://localhost:8000/docs). Stop the demo with `docker compose -p repopulse-verify down`.
 
-## MLOps Architecture
+Each tab opens with a dated example from public GitHub and package metadata. Submit the form for a live lookup. No account, database, model or API key is required. An optional `GITHUB_TOKEN` with public read access increases the available GitHub request budget. The server caches small responses in memory for five minutes.
 
-| Component | What it does | Where in this project |
-| :--- | :--- | :--- |
-| **Data Ingestion** | Curates & fetches empirical metrics across real-world repos | `collect_data.py`, `data_generator.py`, `data/repos.csv` |
-| **Training Pipeline** | Trains a `RandomForestClassifier` with `RobustScaler` | `train.py` |
-| **MLflow Tracking** | Logs metrics (accuracy, F1), hyper-parameters, feature importances, and artifacts | Local `./mlruns/` |
-| **Model Artifact** | Serialized scikit-learn pipeline baked into container | `models/repo_health_model.pkl` |
-| **FastAPI Backend** | Async REST API with live GitHub feature extraction | `app.py` (`/health`, `/predict`) |
-| **Web Frontend** | Clean, human-designed responsive UI with light/dark mode | `static/index.html` |
-| **Containerization** | Self-contained, production-ready Docker container | `Dockerfile`, `compose.yaml` |
-| **Automated Testing**| Unit & integration tests with mocked API calls | `tests/` |
-| **CI/CD Pipeline**   | GitHub Actions testing and automated deployment to AWS ECS Fargate | `.github/workflows/ci.yml`, `task-definition.json` |
+## Try the demo
 
----
+| Tab | Try | What you get |
+| --- | --- | --- |
+| Discover | Search Python for `documentation` or paste `https://github.com/fastapi/fastapi` | Keywords return open issues. A repository URL or `owner/repo` opens the contribution report and matching issues. |
+| Compare | Compare `fastapi/fastapi` and `pallets/flask` | Latest pushes, GitHub releases, issue closure counts, licenses and stars. |
+| Audit | Paste or select a public `requirements.txt` or `package.json` | Package-to-repository links and activity flags. Use **Find issues** to explore a dependency. |
 
-## 11 Evaluated Health Signals
+## Reading the contribution report
 
-1. `days_since_last_push`: Code freshness and commit activity.
-2. `avg_weekly_commits`: Rolling 8-week commit velocity.
-3. `issue_close_rate`: Maintainer responsiveness ($\frac{\text{Closed Issues}}{\text{Total Recent Issues}}$).
-4. `open_issues_count`: Size of issue/PR backlog.
-5. `stars_count` & `forks_count`: Community adoption and external contributor interest.
-6. `has_readme`: Baseline project documentation.
-7. `has_contributing`: Contributor onboarding guidelines (`CONTRIBUTING.md`).
-8. `has_license`: Open-source legal clarity.
-9. `has_code_of_conduct`: Community safety standards.
-10. `has_good_first_issues`: Curated entry-point tasks for new contributors.
+Paste a GitHub URL or `owner/repo` in Discover and choose **Analyze repo**. The language filter applies only to broad searches. The report links to contribution guidelines, explains the recommendation and lists unassigned issues. When there are no matching good first issues, it shows other unassigned work. Use the PR links under the calculation notes to check the evidence.
 
----
+- **Merge rates** use the newest 30 pull requests. Count closed, non-draft PRs from external human authors only. For up to three distinct authors, verify the earliest PR in this repository using GitHub search. Only verified first PRs closed in the sample enter the first-time rate.
+- **First team reply** uses the first 100 conversation comments and 100 reviews on up to five external PRs. Open PRs get two days before sampling. Exclude bots and self-replies. The median covers answered PRs only, with response coverage shown separately.
+- **Active team members** counts distinct owners, members and collaborators seen submitting sampled PRs or replying in those threads in the last 90 days. This is a lower bound. A dash indicates insufficient evidence. A cold lookup can use up to 13 GitHub core requests and five search requests. Issue lookups run before first-PR verification.
 
-## Health Tiers & Outputs
+**Limits.** Compare excludes PRs and measures up to 50 issues from the last 100 issue and PR records. Activity flags use archive status and days since the last push. Recent means up to 30 days, Check activity means 31–179 days and Quiet means 180 days or more. A quiet project can still be stable. Audit checks maintenance only, without version or vulnerability analysis.
 
-* **Thriving & Welcoming** (Health Score: 85–100): High commit velocity, rapid issue triage, active community onboarding files.
-* **Healthy & Maintained** (Health Score: 70–84): Regular commits, steady bug fixes, established documentation.
-* **Developing / Small Community** (Health Score: 50–69): Early or hobby tools; active work but limited contributor base.
-* **Stale / High Risk** (Health Score: 0–49): Inactive for >90–180 days, low issue resolution, abandoned maintenance.
+**Privacy.** Submit public manifests only. The server reads the submitted text and sends up to ten unique direct package names to PyPI or npm. It does not install packages, execute scripts, follow manifest URLs or store the manifest in a database. npm reads only the `dependencies` section. Local and URL requirements are skipped.
 
----
+## Development
 
-## Project Structure
+With Python 3.11+ in an activated virtual environment, run the following from the project root. Stop the Docker demo first if port 8000 is occupied.
 
-```
-Tiny_MLOps/
-├── .github/workflows/
-│   └── ci.yml                # CI test & ECS Fargate CD deployment workflow
-├── data/
-│   └── repos.csv             # Calibrated real-world training dataset
-├── models/
-│   └── repo_health_model.pkl # Trained model pipeline
-├── static/
-│   └── index.html            # Web UI (Inter font, responsive, light/dark mode)
-├── tests/
-│   ├── test_app.py           # API & UI endpoint tests (mocked GitHub API)
-│   └── test_train.py         # Training pipeline assertions
-├── app.py                    # FastAPI service with live GitHub extractor
-├── collect_data.py           # Live GitHub REST API ingestion utility
-├── compose.yaml              # Local Docker Compose specification
-├── data_generator.py         # Empirical data distribution generator
-├── Dockerfile                # Container image definition
-├── pytest.ini                # Pytest configuration
-├── requirements.txt          # Python dependencies
-├── task-definition.json      # AWS ECS Fargate task definition specification
-└── train.py                  # Model training and MLflow tracking script
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+python -m uvicorn app:app --reload
 ```
 
----
+`app.py` exposes `POST /api/discover`, `POST /api/report`, `POST /api/compare`, `POST /api/audit` and `GET /health`. Example report body is `{"repo":"pallets/flask","label":"good first issue"}`. The async methods on `services.RepoPulse` share one HTTPX client and limit concurrent requests to five.
 
-## Setup & Local Run
-
-Requires Python 3.11+.
-
-```bash
-# 1. Create and activate a virtual environment
-python -m venv venv
-# Windows:
-venv\Scripts\activate
-# macOS/Linux:
-source venv/bin/activate
-
-# 2. Install dependencies
-pip install -r requirements.txt
-
-# 3. Train model & log to MLflow
-python train.py
-
-# 4. Start the application
-uvicorn app:app --reload
-```
-Open [http://localhost:8000](http://localhost:8000) to view the UI.
-
----
-
-## Running with Docker
-
-```bash
-# Using Docker directly:
-docker build -t repopulse .
-docker run -p 8000:8000 repopulse
-
-# Or using Docker Compose:
-docker compose up --build
-```
-
----
-
-## Testing
-
-```bash
-pytest -v
-```
-All unit and integration tests run deterministically without external network dependency or rate-limit issues.
+GitHub Actions runs offline tests and a JavaScript syntax check. The existing deployment job builds the service and deploys it to AWS ECS on a push to main with the configured credentials.
