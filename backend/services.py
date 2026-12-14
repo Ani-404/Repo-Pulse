@@ -1,22 +1,19 @@
 """Public data lookups shared by the HTTP routes and other Python callers."""
 import asyncio
-import json
-import os
 import re
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from time import monotonic
-from urllib.parse import quote, urlsplit
 
 import httpx
-from packaging.requirements import InvalidRequirement, Requirement
-from packaging.utils import canonicalize_name
 
-from readiness import external_prs, human, merge_counts, recommendation, response_stats
+from backend.features import HISTORY, WEEK, Pull, is_person, snapshot
+from backend.forecast import ScoreMonitor, forecast
+from backend.github_history import GitHubHistory, HistoryError, github_token, inputs_at
+from backend.readiness import EXTERNAL, TEAM, external_prs, human, merge_counts, recommendation, response_stats
 
 GITHUB = "https://api.github.com"
 REPO = re.compile(r"(?:https?://(?:www\.)?github\.com/)?([a-z0-9-]{1,39})/([\w.-]{1,100})/?", re.I | re.ASCII)
-MAX_PACKAGES = 10
 
 
 class LookupFailure(Exception):
@@ -35,81 +32,16 @@ def repo_name(raw: str) -> str:
     return match[1] + "/" + match[2].removesuffix(".git")
 
 
-def package_names(manifest: str) -> tuple[str, list[str], int]:
-    """Read direct dependency names without executing directives, scripts or URLs."""
-    manifest = manifest.lstrip("\ufeff").strip()
-    names = {}
-    skipped = 0
-    if manifest.startswith("{"):
-        try:
-            obj = json.loads(manifest)
-        except (ValueError, RecursionError) as exc:
-            raise ValueError("Check the JSON in your package.json file.") from exc
-        deps = obj.get("dependencies", {})
-        if not isinstance(deps, dict):
-            raise ValueError("Expected a dependencies object in package.json.")
-        registry = "npm"
-        for name, spec in deps.items():
-            if (not re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", name, re.ASCII)
-                    or name in (".", "..") or len(name) > 214 or not isinstance(spec, str)
-                    or re.search(r"[:/\\]", spec)):
-                skipped += 1
-                continue
-            names[name] = name
-    else:
-        registry = "PyPI"
-        for line in manifest.splitlines():
-            line = line.split("#", 1)[0].strip()
-            if not line:
-                continue
-            try:
-                req = Requirement(line)
-            except InvalidRequirement:
-                skipped += 1
-                continue
-            if req.url or len(req.name) > 214:
-                skipped += 1
-                continue
-            names[canonicalize_name(req.name)] = req.name
-    if not names:
-        raise ValueError("No registry dependencies found. Use requirements.txt or package.json with dependencies.")
-    return registry, list(names.values())[:MAX_PACKAGES], skipped + max(0, len(names) - MAX_PACKAGES)
-
-
-def project_repo(registry: str, data: dict) -> str | None:
-    if registry == "npm":
-        source = data.get("repository") or ""
-        url = source.get("url", "") if isinstance(source, dict) else source
-        if not isinstance(url, str):
-            return None
-        url = url.removeprefix("github:").removeprefix("git+").replace("git@github.com:", "https://github.com/")
-        if REPO.fullmatch(url) and "://" not in url:
-            url = "https://github.com/" + url
-        urls = [url]
-    else:
-        info = data.get("info", {})
-        links = info.get("project_urls") or {}
-        urls = [value for key, value in links.items()
-                if re.search("source|repo|code|github", key, re.I)]
-        urls.extend(value for key, value in links.items() if "home" in key.lower())
-        urls.append(info.get("home_page"))
-    for url in urls:
-        if not isinstance(url, str):
-            continue
-        try:
-            parsed = urlsplit(url)
-            if parsed.hostname == "github.com":
-                return repo_name("/".join(parsed.path.strip("/").split("/")[:2]))
-        except ValueError:
-            continue
-    return None
-
-
 class RepoPulse:
     def __init__(self, client: httpx.AsyncClient):
         self.http = client
-        self.token = os.getenv("GITHUB_TOKEN")
+        self.token = github_token()
+        self.github = GitHubHistory(client, self.token) if self.token else None
+        self.forecasts = OrderedDict()
+        self.collectors = [asyncio.Lock() for _ in range(32)]
+        self.graph_slots = asyncio.Semaphore(2)
         self.cache = OrderedDict()
+        self.scores = ScoreMonitor()
         self.slots = asyncio.Semaphore(5)
         self.locks = [asyncio.Lock() for _ in range(32)]
 
@@ -136,7 +68,7 @@ class RepoPulse:
                     data = r.json()
                 except (httpx.HTTPError, ValueError) as exc:
                     raise LookupFailure("Source unavailable. Try again later.") from exc
-            # Keep large registry release histories and issue bodies out of the cache.
+            # Keep large GitHub responses out of the cache.
             if len(r.content) > 1_000_000:
                 return data
             self.cache[key] = (monotonic() + 300, data)
@@ -287,28 +219,112 @@ class RepoPulse:
             issues = [i for i in feed if "pull_request" not in i][:50]
             result["sample"] = len(issues)
             result["closed"] = sum(i["state"] == "closed" for i in issues)
+        if result["status"] != "Archived":
+            result["reply"] = await self._estimate(result["repo"])
         return result
+
+    async def reply(self, repo: str) -> dict:
+        project = await self._project(repo)
+        if project["status"] == "Archived":
+            return {"reason": "This project is archived."}
+        return await self._estimate(project["repo"])
+
+    async def _estimate(self, repo):
+        try:
+            return await asyncio.wait_for(self._forecast(repo), timeout=60)
+        except HistoryError as exc:
+            return {"reason": str(exc)}
+        except (LookupFailure, TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):
+            return {"reason": "Could not verify the full 90-day history. Try again later."}
+
+    async def _forecast(self, repo):
+        key = repo.lower()
+        async with self.collectors[hash(key) % len(self.collectors)]:
+            now = datetime.now(timezone.utc)
+            stamp = int(now.timestamp())
+            cached = self.forecasts.get(key)
+            if cached and 0 <= stamp - cached[0] < 6 * 3600:
+                self.forecasts.move_to_end(key)
+                return cached[1]
+            threads = None
+            full = stamp
+            if self.github:
+                options = {}
+                if cached and stamp - cached[3] < 24 * 3600:
+                    options = dict(previous=cached[2], updated_since=cached[0] - 300)
+                    full = cached[3]
+                async with self.graph_slots:
+                    threads = await self.github.collect(repo, stamp - HISTORY, **options)
+                inputs = inputs_at(threads, stamp)
+                reply = await asyncio.to_thread(forecast, inputs, str(now.date()))
+                source = "graphql"
+            else:
+                reply = await self._rest_forecast(repo, now)
+                source = "rest"
+            reply.update(source=source, fetched_at=now.isoformat())
+            self.scores.observe(reply)
+            self.forecasts[key] = (stamp, reply, threads, full)
+            self.forecasts.move_to_end(key)
+            while len(self.forecasts) > 64 or sum(len(item[2] or {}) for item in self.forecasts.values()) > 25000:
+                self.forecasts.popitem(last=False)
+            return reply
+
+    async def _rest_forecast(self, repo, now):
+        base = f"{GITHUB}/repos/{repo}"
+        timestamp = int(now.timestamp())
+        cutoff = timestamp - HISTORY
+        pulls = await self._read(base + "/pulls", state="all", sort="created",
+                                 direction="desc", per_page=100)
+        if not isinstance(pulls, list):
+            raise LookupFailure("Missing PRs")
+        history = []
+        for pr in pulls:
+            opened = int(datetime.fromisoformat(pr["created_at"]).timestamp())
+            if opened < cutoff:
+                break
+            author = human(pr)
+            if opened >= timestamp or not is_person(author) or pr.get("author_association") not in EXTERNAL:
+                continue
+            status = "merged" if pr.get("merged_at") else pr["state"]
+            history.append((pr["number"], Pull(opened, author, status)))
+        else:
+            if len(pulls) >= 100:
+                return {"reason": "High activity. Enable authenticated GitHub access for full history."}
+        if len(history) > 12:
+            return {"reason": "More than 12 external PRs. Enable authenticated GitHub access."}
+        if sum(p.opened + WEEK < timestamp for _, p in history) < 5:
+            return {"reason": "Fewer than five external PRs with seven days of history."}
+
+        async def check(number, pr):
+            thread = await self._read(f"{base}/issues/{number}/timeline", per_page=100)
+            if not isinstance(thread, list) or len(thread) >= 100:
+                raise LookupFailure("Incomplete timeline")
+            for item in thread:
+                if item.get("event") not in ("reviewed", "commented"):
+                    continue
+                actor = human(item)
+                if not is_person(actor) or actor == pr.author:
+                    continue
+                value = item.get("submitted_at") or item.get("created_at")
+                if not value:
+                    raise LookupFailure("Incomplete timeline")
+                time = int(datetime.fromisoformat(value).timestamp())
+                if not pr.opened <= time < timestamp:
+                    continue
+                role = item.get("author_association")
+                if role in TEAM and (pr.first_reply is None or time < pr.first_reply):
+                    pr.first_reply, pr.responder = time, actor
+                    if time <= pr.opened + WEEK:
+                        pr.outcome = "reply"
+                elif role not in TEAM | EXTERNAL and time <= pr.opened + WEEK and pr.outcome != "reply":
+                    pr.outcome = "unknown"
+
+        await asyncio.gather(*(check(n, pr) for n, pr in history))
+        inputs = snapshot([pr for _, pr in history], timestamp)
+        return await asyncio.to_thread(forecast, inputs, str(now.date()))
 
     async def compare(self, repos: list[str]) -> list[dict]:
         names = [repo_name(r) for r in repos]
         if not 2 <= len(names) <= 3 or len(set(n.lower() for n in names)) != len(names):
             raise ValueError("Choose two or three different repositories.")
         return list(await asyncio.gather(*(self._details(n) for n in names)))
-
-    async def _package(self, registry: str, name: str) -> dict:
-        slug = quote(name, safe="@")
-        url = (f"https://pypi.org/pypi/{slug}/json" if registry == "PyPI"
-               else f"https://registry.npmjs.org/{slug}/latest")
-        try:
-            data = await self._read(url)
-            repo = project_repo(registry, data)
-            if not repo:
-                return {"package": name, "error": "No GitHub source listed."}
-            return {"package": name, **await self._project(repo)}
-        except LookupFailure as exc:
-            return {"package": name, "error": str(exc)}
-
-    async def audit(self, manifest: str) -> dict:
-        registry, names, skipped = package_names(manifest)
-        rows = await asyncio.gather(*(self._package(registry, name) for name in names))
-        return {"registry": registry, "skipped": skipped, "packages": rows}

@@ -5,7 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import app
-from services import package_names, project_repo
 
 
 @pytest.fixture
@@ -17,12 +16,7 @@ def client(monkeypatch):
         async def fake_get(url, *, headers, params):
             calls.append((url, params))
             req = httpx.Request("GET", url)
-            if url.startswith("https://pypi.org/"):
-                assert not headers
-                return httpx.Response(200, request=req, json={"info": {"project_urls": {"Source": "https://github.com/a/b"}}})
-            if url.startswith("https://registry.npmjs.org/"):
-                assert not headers
-                return httpx.Response(200, request=req, json={"repository": {"url": "git+https://github.com/c/d.git"}})
+            assert url.startswith("https://api.github.com/")
             assert headers["Authorization"] == "Bearer local-test"
             if url.endswith("/search/issues"):
                 if "limited" in params["q"]:
@@ -48,15 +42,25 @@ def client(monkeypatch):
             })
 
         monkeypatch.setattr(app.state.service.http, "get", fake_get)
+        async def graph(url, **kwargs):
+            return httpx.Response(200, request=httpx.Request("POST", url), json={"data": {
+                "repository": {"visibility": "PUBLIC", "pullRequests": {
+                    "nodes": [], "pageInfo": {"hasNextPage": False}}}}})
+
+        monkeypatch.setattr(app.state.service.http, "post", graph)
         yield browser, calls
 
 
 def test_demo_without_upstream(client):
     browser, calls = client
     assert browser.get("/health").json() == {"status": "healthy"}
-    assert "Find your next contribution" in browser.get("/").text
+    home = browser.get("/").text
+    assert "Find your next contribution" in home
+    assert home.count("data-tab=") == 2
+    assert 'data-tab="discover"' in home and 'data-tab="compare"' in home
     sample = browser.get("/static/examples.json").json()
-    assert sample["discover"] and len(sample["compare"]) == 2 and sample["audit"]["packages"]
+    assert set(sample) == {"date", "discover", "compare"}
+    assert sample["discover"] and len(sample["compare"]) == 2
     assert not calls
 
 
@@ -82,6 +86,40 @@ def test_comparison(client):
     assert rows[0]["release"] is None
 
 
+def test_discover_and_compare_share_a_live_estimate(client, monkeypatch):
+    browser, _ = client
+    calls = []
+
+    async def collect(repo, since):
+        from backend.github_history import Thread
+        calls.append(repo)
+        return {i: Thread(since + i, []) for i in range(1, 7)}
+
+    monkeypatch.setattr(app.state.service.github, "collect", collect)
+    reply = browser.post("/api/reply", json={"repo": "https://github.com/a/b"}).json()
+    assert reply["checked"] == 6 and 0 <= reply["probability"] <= 1
+    rows = browser.post("/api/compare", json={"repos": ["a/b", "c/d"]}).json()
+    assert reply == rows[0]["reply"]
+    assert calls == ["a/b"]
+
+
+def test_discover_reply_respects_public_status_and_missing_data(client, monkeypatch):
+    browser, _ = client
+    def fetch(repo):
+        return browser.post("/api/reply", json={"repo": repo})
+
+    assert fetch("other/private").status_code == 404
+    assert fetch("../bad").status_code == 422
+    assert "archived" in fetch("c/d").json()["reason"]
+    assert "Too few" in fetch("a/b").json()["reason"]
+
+    async def timeout(repo):
+        raise TimeoutError
+
+    monkeypatch.setattr(app.state.service, "_forecast", timeout)
+    assert "Try again later" in fetch("a/b").json()["reason"]
+
+
 @pytest.mark.parametrize("bad", ["other/missing", "other/private", "other/down"])
 def test_partial_failures(client, bad):
     browser, _ = client
@@ -94,28 +132,3 @@ def test_bad_repos(client, repos):
     browser, calls = client
     assert browser.post("/api/compare", json={"repos": repos}).status_code == 422
     assert not calls
-
-
-def test_audit(client):
-    browser, calls = client
-    audit = browser.post("/api/audit", json={"manifest": "foo[bar]>=1 # demo\n-r local\nFoo\n"}).json()
-    assert audit["skipped"] == 1 and audit["packages"][0]["repo"] == "a/b"
-    audit = browser.post("/api/audit", json={"manifest": '{"dependencies":{"@team/foo":"^2"}}'}).json()
-    assert audit["packages"][0]["status"] == "Archived"
-    assert any("@team%2Ffoo" in url for url, _ in calls)
-
-
-@pytest.mark.parametrize("manifest", ["", "{}", "{oops", "-r packages.txt", "pkg @ https://example.org/private"])
-def test_bad_manifests(client, manifest):
-    browser, calls = client
-    assert browser.post("/api/audit", json={"manifest": manifest}).status_code == 422
-    assert not calls
-
-
-def test_audit_limit_and_source_selection():
-    _, names, skipped = package_names("\n".join("pkg" + str(n) for n in range(15)))
-    assert len(names) == 10 and skipped == 5
-    repo = project_repo("PyPI", {"info":{"project_urls":{
-        "Homepage":"https://github.com/a/docs", "Source code":"https://github.com/a/b/tree/main"}}})
-    assert repo == "a/b"
-    assert project_repo("npm", {"repository":"https://example.org/a/b"}) is None

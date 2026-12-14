@@ -24,6 +24,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -34,6 +36,11 @@ jobs:
 
       - name: Run tests
         run: pytest -v
+
+      - name: Verify model replacement
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python -m ml.model_gate "$BASE_SHA"
 
       - name: Check dashboard JavaScript
         run: node --check static/app.js
@@ -80,6 +87,7 @@ jobs:
           task-definition: ${{ env.ECS_TASK_DEFINITION }}
           container-name: ${{ env.CONTAINER_NAME }}
           image: ${{ steps.build-image.outputs.image }}
+          secrets: ${{ vars.REPOPULSE_GITHUB_TOKEN_ARN && format('GITHUB_TOKEN={0}', vars.REPOPULSE_GITHUB_TOKEN_ARN) || '' }}
 
       - name: Deploy to Amazon ECS Fargate
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2

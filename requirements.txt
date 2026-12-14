@@ -1,4 +1,3 @@
 fastapi>=0.115,<1
 httpx>=0.27,<1
 uvicorn>=0.32,<1
-packaging>=24,<28

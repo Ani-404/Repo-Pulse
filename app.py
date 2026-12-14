@@ -1,4 +1,4 @@
-"""HTTP adapter for the three RepoPulse workflows."""
+"""HTTP routes for finding issues and comparing GitHub projects."""
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from services import LookupFailure, RepoPulse
+from backend.services import LookupFailure, RepoPulse
 
 
 @asynccontextmanager
@@ -33,13 +33,12 @@ class Comparison(BaseModel):
     repos: list[str] = Field(min_length=2, max_length=3)
 
 
-class Repository(BaseModel):
+class Project(BaseModel):
     repo: str = Field(min_length=1, max_length=512)
+
+
+class Repository(Project):
     label: Literal["good first issue", "help wanted", ""] = "good first issue"
-
-
-class Manifest(BaseModel):
-    manifest: str = Field(min_length=1, max_length=65536)
 
 
 @app.exception_handler(ValueError)
@@ -73,6 +72,6 @@ async def report(body: Repository, request: Request):
     return await request.app.state.service.report(body.repo, body.label)
 
 
-@app.post("/api/audit")
-async def audit(body: Manifest, request: Request):
-    return await request.app.state.service.audit(body.manifest)
+@app.post("/api/reply")
+async def reply(body: Project, request: Request):
+    return await request.app.state.service.reply(body.repo)

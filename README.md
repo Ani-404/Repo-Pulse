@@ -1,6 +1,6 @@
 # RepoPulse
 
-Find a first contribution, compare open-source projects and check the maintenance activity of the packages you use.
+Find open-source work and estimate whether a project team will reply to an external pull request within seven days.
 
 ## Run locally
 
@@ -8,33 +8,31 @@ Find a first contribution, compare open-source projects and check the maintenanc
 docker compose -p repopulse-verify up --build -d
 ```
 
-Open [RepoPulse](http://localhost:8000) or [the API docs](http://localhost:8000/docs). Stop the demo with `docker compose -p repopulse-verify down`.
+Open [RepoPulse](http://localhost:8000) or the [API docs](http://localhost:8000/docs). Stop with `docker compose -p repopulse-verify down`.
 
-Each tab opens with a dated example from public GitHub and package metadata. Submit the form for a live lookup. No account, database, model or API key is required. An optional `GITHUB_TOKEN` with public read access increases the available GitHub request budget. The server caches small responses in memory for five minutes.
+The bundled examples work offline. For full live history, set `GITHUB_TOKEN` in a local `.env` using [.env.example](.env.example) and a [read-only public GitHub token](https://github.com/settings/personal-access-tokens/new). Restart the app after changes. Without a token, REST lookups cover up to 100 PRs and 12 external timelines.
 
-## Try the demo
+- **Discover** searches unassigned issues. Paste a URL or select **Worth contributing?** to see recent activity, merge rates and team responses. The verdict uses the newest 30 PRs, up to five external discussions and first-PR checks for up to three authors.
+- **Compare** accepts two or three repositories. Try `fastapi/fastapi` and `psf/black`. Expand **Why this estimate?** to see which inputs raised or lowered the prediction.
 
-| Tab | Try | What you get |
-| --- | --- | --- |
-| Discover | Search Python for `documentation` or paste `https://github.com/fastapi/fastapi` | Keywords return open issues. A repository URL or `owner/repo` opens the contribution report and matching issues. |
-| Compare | Compare `fastapi/fastapi` and `pallets/flask` | Latest pushes, GitHub releases, issue closure counts, licenses and stars. |
-| Audit | Paste or select a public `requirements.txt` or `package.json` | Package-to-repository links and activity flags. Use **Find issues** to explore a dependency. |
+Both tabs share the same model and six-hour estimate cache. A reply can include a request for changes. Merge rates are separate. Live forecasts require five known outcomes and at least 80% coverage among external PRs whose seven-day window has ended. If the history is incomplete or takes over 60 seconds, the app explains why a forecast is unavailable. Only the dated example uses historical replays.
 
-## Reading the contribution report
+## Model and evidence
 
-Paste a GitHub URL or `owner/repo` in Discover and choose **Analyze repo**. The language filter applies only to broad searches. The report links to contribution guidelines, explains the recommendation and lists unassigned issues. When there are no matching good first issues, it shows other unassigned work. Use the PR links under the calculation notes to check the evidence.
+[Backend](backend/) serves numeric trees in pure Python. The calibrated gradient boosting model uses 90 days of prior PR activity, including reply rates, review backlog, responder workload and merge history. Tree Shapley values explain the estimate. The 95% interval describes observed replies only.
 
-- **Merge rates** use the newest 30 pull requests. Count closed, non-draft PRs from external human authors only. For up to three distinct authors, verify the earliest PR in this repository using GitHub search. Only verified first PRs closed in the sample enter the first-time rate.
-- **First team reply** uses the first 100 conversation comments and 100 reviews on up to five external PRs. Open PRs get two days before sampling. Exclude bots and self-replies. The median covers answered PRs only, with response coverage shown separately.
-- **Active team members** counts distinct owners, members and collaborators seen submitting sampled PRs or replying in those threads in the last 90 days. This is a lower bound. A dash indicates insufficient evidence. A cold lookup can use up to 13 GitHub core requests and five search requests. Issue lookups run before first-PR verification.
+The [original evaluation](artifacts/evaluation.json) used 61,454 training PRs opened before March 25, 2025. The April 1 to May 24 holdout included 3,745 PRs from 82 projects with separate owners.
 
-**Limits.** Compare excludes PRs and measures up to 50 issues from the last 100 issue and PR records. Activity flags use archive status and days since the last push. Recent means up to 30 days, Check activity means 31–179 days and Quiet means 180 days or more. A quiet project can still be stable. Audit checks maintenance only, without version or vulnerability analysis.
+| Historical result | Mean Brier per project (lower is better) | ROC-AUC |
+| --- | ---: | ---: |
+| Smoothed history | 0.1610 | 0.8084 |
+| Calibrated boosting | 0.1542 | 0.8142 |
 
-**Privacy.** Submit public manifests only. The server reads the submitted text and sends up to ten unique direct package names to PyPI or npm. It does not install packages, execute scripts, follow manifest URLs or store the manifest in a database. npm reads only the `dependencies` section. Local and URL requirements are skipped.
+The archive favors active projects and can miss comments or misclassify roles. These results describe the historical test period. Live collection uses GitHub GraphQL and reported author associations.
 
 ## Development
 
-With Python 3.11+ in an activated virtual environment, run the following from the project root. Stop the Docker demo first if port 8000 is occupied.
+Use Python 3.11+ in a virtual environment. Stop the Docker preview first if port 8000 is occupied.
 
 ```sh
 python -m pip install -r requirements-dev.txt
@@ -42,6 +40,14 @@ python -m pytest -q
 python -m uvicorn app:app --reload
 ```
 
-`app.py` exposes `POST /api/discover`, `POST /api/report`, `POST /api/compare`, `POST /api/audit` and `GET /health`. Example report body is `{"repo":"pallets/flask","label":"good first issue"}`. The async methods on `services.RepoPulse` share one HTTPX client and limit concurrent requests to five.
+## Training and deployment
 
-GitHub Actions runs offline tests and a JavaScript syntax check. The existing deployment job builds the service and deploys it to AWS ECS on a push to main with the configured credentials.
+For offline ML work use Python 3.14 and `python -m pip install -r requirements-ml.txt`. Run commands from the project root.
+
+- `python -m ml.dataset` builds the historical CSVs from the public ClickHouse archive. Explore them in [eda.ipynb](ml/eda.ipynb) with Matplotlib and ipykernel.
+- `python -m ml.train` rebuilds the original model, overwriting local artifacts and demo predictions.
+- `python -m ml.refresh --output candidate/new` evaluates a fresh candidate using the [96-project roster](ml/repos.csv) and a token. Choose an unused output directory. Interrupted runs reuse same-day checkpoints. Add `--reuse-data` to reuse a fresh complete CSV.
+
+[Monthly retraining](.github/workflows/model.yml) uses the Actions token or `REPOPULSE_GITHUB_TOKEN`. Both 60-day holdouts must beat the active model and smoothed history on mean project Brier score without increasing per-PR error against the active model. Review passing JSON files before promoting them under `artifacts/`.
+
+[CI](.github/workflows/ci.yml) checks tests, JavaScript and model replacements. Pushes to main deploy to AWS ECS Fargate with configured credentials. For authenticated lookups set `REPOPULSE_GITHUB_TOKEN_ARN` to a secret ARN readable by the ECS execution role. Keep tokens out of Git. The API logs prediction distribution shifts every 100 live predictions.

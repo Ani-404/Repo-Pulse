@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import app
-from services import LookupFailure
+from backend.services import LookupFailure
 
 
 @pytest.fixture

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RepoPulse · Open source explorer</title>
+  <title>RepoPulse · Find open source contributions</title>
   <link rel="stylesheet" href="/static/style.css">
   <script defer src="/static/app.js"></script>
 </head>
@@ -19,7 +19,6 @@
     <nav aria-label="Tools">
       <button data-tab="discover" aria-pressed="true">Discover</button>
       <button data-tab="compare" aria-pressed="false">Compare</button>
-      <button data-tab="audit" aria-pressed="false">Audit</button>
     </nav>
     <button id="theme" title="Toggle theme" aria-label="Toggle theme">◐</button>
   </div>
@@ -27,7 +26,7 @@
 <main class="wrap">
   <section id="discover">
     <h1>Find your next contribution.</h1>
-    <p>Search for open issues or paste a GitHub URL to see how a project handles contributions.</p>
+    <p>Find open issues or paste a GitHub URL to check whether the team replies to PRs and merges outside contributions.</p>
     <form>
       <input name="query" type="search" placeholder="Keywords, GitHub URL or owner/repo" aria-label="Keywords or GitHub repository URL" maxlength="512">
       <select name="language" aria-label="Language">
@@ -44,29 +43,13 @@
     <div class="try">Try a repository <button class="action" id="try-repo">fastapi/fastapi →</button></div>
   </section>
   <section id="compare" hidden>
-    <h1>Compare two projects.</h1>
-    <p>Check recent maintenance and releases before choosing a library.</p>
+    <h1>Where will your PR get a reply?</h1>
+    <p>Compare the chance of a team comment or review within seven days of an external pull request.</p>
     <form>
       <input name="first" value="fastapi/fastapi" required placeholder="owner/repo or GitHub URL" aria-label="First repository" maxlength="200">
       <span>vs</span>
       <input name="second" value="pallets/flask" required placeholder="owner/repo or GitHub URL" aria-label="Second repository" maxlength="200">
       <button type="submit">Compare</button>
-    </form>
-  </section>
-  <section id="audit" hidden>
-    <h1>Check your dependencies.</h1>
-    <p>Find quiet or archived repositories, then explore where you could help.</p>
-    <form>
-      <textarea aria-label="Dependency list" name="manifest" required maxlength="65536" rows="5" spellcheck="false"
-        placeholder="Paste requirements.txt or package.json">fastapi
-Flask
-requests</textarea>
-      <div class="upload">
-        <label class="pick">Choose file<input id="file" type="file" accept=".txt,.json"></label>
-        <span id="filename">requirements.txt or package.json</span>
-        <button type="submit">Check packages</button>
-      </div>
-      <small>Use public packages only. The server reads your file and looks up the first 10 direct package names on PyPI or npm.</small>
     </form>
   </section>
   <div class="results-bar">

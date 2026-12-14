@@ -1,0 +1,39 @@
+name: Rebuild reply model candidate
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 1 * *'
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: requirements-ml.txt
+      - run: python -m pip install -r requirements-ml.txt -r requirements-dev.txt
+      - run: python -m pytest -q
+      - name: Collect the latest year of PRs and compare against the active model
+        env:
+          GITHUB_TOKEN: ${{ secrets.REPOPULSE_GITHUB_TOKEN || github.token }}
+          OMP_NUM_THREADS: '2'
+        run: python -m ml.refresh
+      - name: Check a passing candidate
+        if: hashFiles('candidate/reply_model.json') != ''
+        run: |
+          cp candidate/*.json artifacts/
+          python -m ml.model_gate HEAD
+          python -m pytest -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reply-candidate
+          path: candidate/*.json
+          if-no-files-found: error

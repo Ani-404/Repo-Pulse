@@ -5,13 +5,13 @@
 body {margin:0; font:15px/1.55 system-ui,sans-serif; background:var(--bg); color:var(--ink)}
 .wrap {width:min(930px,92%); margin:auto}
 header {background:var(--panel); border-bottom:1px solid var(--line)}
-.bar,.brand,nav,.results-bar,.upload,.meta,footer {display:flex;align-items:center;gap:12px}
+.bar,.brand,nav,.results-bar,.meta,footer {display:flex;align-items:center;gap:12px}
 .bar {height:68px;gap:48px}
 .brand {font-size:19px;font-weight:750;letter-spacing:-.8px;gap:9px}
 .brand svg {color:#db552d}
 a {color:inherit;text-decoration:none}
 a:hover,button:hover {color:var(--accent)}
-button,.pick {border:0;cursor:pointer;background:none;font:inherit;font-weight:600;color:var(--muted);padding:0}
+button {border:0;cursor:pointer;background:none;font:inherit;font-weight:600;color:var(--muted);padding:0}
 nav {gap:24px;height:100%;font-size:14px}
 nav button {height:100%;border-bottom:2px solid transparent;padding-top:2px}
 nav button[aria-pressed=true] {color:var(--ink);border-color:var(--accent)}
@@ -21,16 +21,11 @@ h1 {margin:0;font-size:clamp(26px,5vw,36px);line-height:1.2;letter-spacing:-1.35
 p {margin:9px 0 23px;color:var(--muted)}
 form,#results {border:1px solid var(--line);background:var(--panel);border-radius:14px;box-shadow:0 2px 4px #00000004}
 form {display:flex;gap:10px;padding:16px;align-items:center;color:var(--muted);font-size:14px;flex-wrap:wrap}
-input,select,textarea,button[type=submit],.pick {font:inherit;border-radius:8px;padding:11px 12px;border:1px solid var(--line);color:var(--ink);background:var(--bg);min-width:0}
+input,select,button[type=submit] {font:inherit;border-radius:8px;padding:11px 12px;border:1px solid var(--line);color:var(--ink);background:var(--bg);min-width:0}
 input {flex:1 1 170px}
-textarea {width:100%;font:14px/1.6 ui-monospace,monospace;resize:vertical}
 button[type=submit] {background:#bd431d;border-color:#bd431d;color:white;font-weight:600;padding-inline:18px}
 button[type=submit]:hover {background:#a03415}
-:focus-visible,.pick:focus-within {outline:2px solid var(--accent);outline-offset:3px}
-.upload {width:100%;flex-wrap:wrap;font-size:13px;overflow-wrap:anywhere}
-.upload button {margin-left:auto}
-.pick {font-weight:600;position:relative;padding:7px 11px}
-.pick input {position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
 .results-bar {margin:32px 2px 12px;flex-wrap:wrap;gap:6px 14px}
 h2 {font-size:16px;letter-spacing:-.3px;margin:0 auto 0 0}
 #source,#reset,small,#note,footer,.meta {color:var(--muted);font-size:12px}
@@ -52,11 +47,29 @@ th {font-weight:600;color:var(--muted);font-size:13px}
 tr+tr {border-top:1px solid var(--line)}
 tr:first-child {background:var(--bg)}
 td a,th a {font-weight:600;color:var(--ink)}
+.forecast {font-size:13px;min-width:146px;max-width:320px}
+.forecast strong {display:block;font-size:27px;line-height:1.4;letter-spacing:-1px}
+.forecast .warning {margin:0}
+.forecast details {margin-top:10px}
+.forecast summary {cursor:pointer;color:var(--accent);font-weight:600}
+.forecast p {margin:8px 0}
+.forecast a {display:block;margin-bottom:8px}
+.forecast .positive {color:var(--good)}
+.forecast .negative {color:var(--warn)}
+.meter {background:var(--tag);height:6px;border-radius:6px;overflow:hidden;margin:3px 0 8px}
+.meter div {height:100%;background:var(--accent)}
+tr:nth-child(2) td {vertical-align:top}
 #note {margin:12px 2px 0}
 .try {margin:9px 2px 0;font-size:13px;color:var(--muted)}
 .try button {margin-left:5px}
 .meta .action {margin-left:auto;font-size:12px}
 .report {padding:22px;overflow-wrap:anywhere}
+.report-summary {display:flex;gap:24px;align-items:flex-start}
+.report-summary > :first-child {flex:1}
+.report-estimate {flex:0 0 32%;font-size:13px;border-left:1px solid var(--line);padding-left:22px}
+.report-estimate small {display:block}
+.report-estimate .forecast {margin-bottom:8px}
+.report-estimate .forecast summary {color:var(--accent)}
 .report-head {display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-weight:600}
 .report h3 {font-size:22px;margin:18px 0 4px;letter-spacing:-.5px}
 .report p {margin:4px 0 12px;font-size:14px}
@@ -70,6 +83,8 @@ td a,th a {font-weight:600;color:var(--ink)}
 .issue-heading {padding:12px 22px;font-size:14px;background:var(--bg);border-block:1px solid var(--line);margin:0}
 footer {margin-top:42px;justify-content:space-between}
 @media(max-width:740px){
+  .report-summary {display:block}
+  .report-estimate {border:0;padding:0}
   .report dl {grid-template-columns:repeat(2,minmax(0,1fr))}
   .report {padding:15px}
   .report dd {font-size:16px}

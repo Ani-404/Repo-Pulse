@@ -4,6 +4,9 @@ const tabs = [...document.querySelectorAll('nav button')];
 const results = $('results');
 const examples = fetch('/static/examples.json').then(r => r.json()).catch(() => null);
 const saved = new Map();
+function lookupSource() {
+  return page === 'compare' ? 'Live lookup · estimates refresh every 6 h' : 'Live lookup · cached 5 min';
+}
 let page, current;
 
 const dark = localStorage.getItem('theme') === 'dark';
@@ -44,17 +47,17 @@ function repositoryMode() {
 }
 discovery.elements.query.oninput = repositoryMode;
 
-function analyze(repo, label = 'good first issue') {
+function analyze(repo) {
   discovery.elements.query.value = repo;
-  discovery.elements.label.value = label;
+  discovery.elements.label.value = 'good first issue';
   switchTo('discover', false);
   discovery.requestSubmit();
   window.scrollTo(0, 0);
 }
 $('try-repo').onclick = () => analyze('fastapi/fastapi');
-function findIssues(repo, report = false) {
-  const btn = el('button', report ? 'Analyze repo →' : 'Find issues →', 'action');
-  btn.onclick = () => analyze(repo, report ? 'good first issue' : '');
+function reportButton(repo, label = 'View report →') {
+  const btn = el('button', label, 'action');
+  btn.onclick = () => analyze(repo);
   return btn;
 }
 
@@ -68,7 +71,7 @@ function showIssues(issues, inReport = false) {
     const article = el('article');
     const meta = el('div', null, 'meta');
     meta.append(link(i.repo, i.repo), '#' + i.number, '· Updated ' + date(i.updated));
-    if (!inReport) meta.append(findIssues(i.repo, true));
+    if (!inReport) meta.append(reportButton(i.repo, 'Worth contributing? →'));
     const tags = el('div', null, 'meta');
     const friendly = label => /^(good first issue|help wanted)$/i.test(label);
     const labels = [...i.labels].sort((a,b) => Number(friendly(b)) - Number(friendly(a)));
@@ -81,12 +84,51 @@ function showIssues(issues, inReport = false) {
     'Sorted by recent updates. Check the issue discussion before starting work.';
 }
 
+async function showReportEstimate(report, panel) {
+  panel.append(el('small', 'Checking 90 days of pull requests…'));
+  if (!report.reply) {
+    current = new AbortController();
+    const {signal} = current;
+    try {
+      const response = await fetch('/api/reply', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({repo:report.repo}), signal
+      });
+      const reply = await response.json();
+      if (signal.aborted) return;
+      if (!response.ok) throw Error();
+      report.reply = reply;
+    } catch {
+      if (!signal.aborted) panel.replaceChildren(el('small', 'Reply estimate unavailable. See the sampled PRs below.'));
+      return;
+    }
+  }
+  panel.replaceChildren(replyEstimate(report));
+  const probability = report.reply.probability;
+  if (probability != null) {
+    panel.append(el('small', probability < 0.5
+      ? 'You may wait over a week. Ask who can review your PR before you start.'
+      : 'A reply can include a request for changes. Merge rates are shown below.'));
+  }
+}
+
 function showReport(r) {
   $('heading').textContent = 'Contribution report';
   const box = el('section', null, 'report');
   const header = el('div', null, 'report-head');
   header.append(link(r.repo + ' ↗', r.repo), badge(r));
-  box.append(header, el('h3', r.verdict), el('p', r.reason));
+  const summary = el('div', null, 'report-summary');
+  const decision = el('div');
+  decision.append(header, el('h3', r.verdict), el('p', r.reason));
+  summary.append(decision);
+  if (r.status !== 'Archived') {
+    const estimate = el('div', null, 'report-estimate');
+    const panel = el('div');
+    estimate.append(el('b', 'Team reply within 7 days'), panel);
+    summary.append(estimate);
+    showReportEstimate(r, panel);
+  }
+  box.append(summary);
 
   const grid = el('dl');
   function metric(name, value, context) {
@@ -159,37 +201,65 @@ function table(rows) {
   results.append(grid);
 }
 
+function replyEstimate(row) {
+  const r = row.reply;
+  if (!r || r.probability == null) {
+    return el('small', r?.reason || (row.status === 'Archived' ? 'Archived project' : 'History unavailable'));
+  }
+  const percent = n => Math.round(n * 100) + '%';
+  const box = el('div', null, 'forecast');
+  const tag = r.replay_pr ? 'Historical replay' : 'Live estimate';
+  const stamp = el('small', tag + ' · ' + date(r.as_of), r.replay_pr ? 'warning' : '');
+  const bar = el('div', null, 'meter');
+  const fill = el('div');
+  fill.style.width = percent(r.probability);
+  bar.append(fill);
+  box.append(stamp, el('strong', percent(r.probability)), bar);
+  box.append(el('small', 'Earlier replies: ' + r.replies + ' of ' + r.checked + ' PRs'));
+  const details = el('details');
+  details.append(el('summary', 'Why this estimate?'));
+  if (r.replay_pr) {
+    details.append(el('p', r.reason + ' Inputs are frozen just before this PR opened.'),
+      link('View PR #' + r.replay_pr + ' ↗', row.repo + '/pull/' + r.replay_pr));
+  }
+  for (const driver of r.drivers) {
+    const up = driver.effect > 0;
+    details.append(el('div', (up ? '↑ ' : '↓ ') + driver.label, up ? 'positive' : 'negative'));
+  }
+  details.append(el('p', 'Arrows show what raised or lowered the model estimate.'),
+    el('p', 'Observed reply rate: ' + percent(r.replies / r.checked) + ' (95% interval ' +
+      r.observed_interval.map(percent).join('–') + '). This range describes prior PRs only.'),
+    el('small', 'Gradient boosting · trained on PRs before ' + date(r.trained_before)));
+  box.append(details);
+  return box;
+}
+
 function showCompare(rows) {
   $('heading').textContent = 'Side by side';
   const fields = [
     ['GitHub project', r => link(r.repo + ' ↗', r.repo)],
+    ['7-day team reply', replyEstimate],
     ['Activity', r => r.error || badge(r)],
     ['Last push', r => date(r.pushed)],
     ['Latest release', r => r.release && (r.release + ' · ' + date(r.released))],
     ['Issues closed', r => r.sample ? r.closed + ' of ' + r.sample : null],
     ['License', r => r.license], ['Stars', r => r.stars?.toLocaleString()],
-    ['Contribute', r => !r.error && r.status !== 'Archived' ? findIssues(r.repo) : null]
+    ['Contribution report', r => !r.error && r.status !== 'Archived' ? reportButton(r.repo) : null]
   ];
   table(fields.map(([title, get]) => [title, ...rows.map(get)]));
-  $('note').textContent = 'Closure is measured on up to 50 issues from the latest 100 issues and PRs. A dash means no data. Releases are from GitHub.';
-}
-
-function showAudit(data) {
-  $('heading').textContent = data.registry + ' dependencies';
-  table([['Package','Repository','Last push','Activity','Contribute'], ...data.packages.map(r =>
-    [r.package, r.repo ? link(r.repo + ' ↗', r.repo) : null, date(r.pushed), r.error || badge(r),
-      r.repo && r.status !== 'Archived' ? findIssues(r.repo) : null])]);
-  $('note').textContent = (data.skipped ? data.skipped + ' skipped or over the limit. ' : '') +
-    'This checks repository maintenance only. Versions and security vulnerabilities are outside this check.';
+  $('note').textContent = 'Estimates use 90 days of PR history. A reply can include an approval or a request for changes. Issue counts cover up to 50 recent issues.';
+  if (rows.some(r => r.reply?.replay_pr)) {
+    $('note').prepend('Historical replays show past conditions. Compare dates before drawing conclusions. ');
+  }
 }
 
 function render(data, source) {
   results.replaceChildren();
   $('source').textContent = source;
   $('note').textContent = '';
-  if (page === 'discover' && !Array.isArray(data)) showReport(data);
-  else ({discover:showIssues, compare:showCompare, audit:showAudit})[page](data);
-  if (page !== 'discover') $('note').append(' Recent = pushed within 30 days. Quiet = 180+ days. Check activity = 31–179 days.');
+  if (page === 'compare') showCompare(data);
+  else if (Array.isArray(data)) showIssues(data);
+  else showReport(data);
 }
 
 function message(title, text) {
@@ -207,7 +277,9 @@ async function switchTo(tab, refresh = true) {
     button.setAttribute('aria-pressed', String(active));
   }
   if (!refresh) return;
-  if (saved.has(tab)) return render(saved.get(tab), 'Live lookup · cached 5 min');
+  const last = saved.get(tab);
+  if (last && Date.now() < last.expires) return render(last.data, lookupSource());
+  saved.delete(tab);
   const sample = await examples;
   if (page !== tab || saved.has(tab)) return;
   if (sample) render(sample[tab], 'Example · ' + date(sample.date));
@@ -231,7 +303,7 @@ async function submit(event) {
   current?.abort();
   current = new AbortController();
   const {signal} = current;
-  message('Looking up data…', 'Reading public project records.');
+  message('Looking up data…', page === 'compare' ? 'Checking 90 days of public PR activity…' : 'Reading public project records.');
   try {
     const r = await fetch('/api/' + route, {
       method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), signal
@@ -239,29 +311,16 @@ async function submit(event) {
     const data = await r.json();
     if (signal.aborted) return;
     if (!r.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Check your input and try again.');
-    saved.set(page, data);
-    render(data, 'Live lookup · cached 5 min');
+    saved.set(page, {data, expires: Date.now() + 300000});
+    render(data, lookupSource());
   } catch (error) {
     if (!signal.aborted) message('Could not load results', error.message);
   }
 }
 
-$('file').onchange = async event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  if (file.size > 65536) {
-    event.target.value = '';
-    $('filename').textContent = 'Choose a file under 64 KB.';
-    $('audit').querySelector('textarea').value = '';
-    return;
-  }
-  $('audit').querySelector('textarea').value = await file.text();
-  $('filename').textContent = file.name;
-};
 $('reset').onclick = () => {
   $(page).querySelector('form').reset();
   if (page === 'discover') repositoryMode();
-  if (page === 'audit') $('filename').textContent = 'requirements.txt or package.json';
   saved.delete(page);
   switchTo(page);
 };

@@ -64,7 +64,7 @@
     {
       "repo": "opencodeiiita/RAGUnderPressure",
       "number": 1,
-      "title": "[Task 01] Welcome to RAG Under Pressure \u2014 Make Your First Contribution",
+      "title": "[Task 01] Welcome to RAG Under Pressure — Make Your First Contribution",
       "labels": [
         "Points: 10",
         "documentation",
@@ -140,7 +140,34 @@
       "release": "0.168.0",
       "released": "2026-12-11T22:44:55Z",
       "sample": 9,
-      "closed": 9
+      "closed": 9,
+      "reply": {
+        "probability": 0.2405,
+        "as_of": "2025-05-22",
+        "replay_pr": 13729,
+        "replies": 32.0,
+        "checked": 119.0,
+        "observed_interval": [
+          0.1974,
+          0.3549
+        ],
+        "drivers": [
+          {
+            "label": "90-day reply rate",
+            "effect": -0.3724
+          },
+          {
+            "label": "Time since last reply",
+            "effect": -0.3154
+          },
+          {
+            "label": "New PRs this week",
+            "effect": 0.301
+          }
+        ],
+        "trained_before": "2025-03-25",
+        "reason": "Example from a past pull request."
+      }
     },
     {
       "repo": "pallets/flask",
@@ -151,37 +178,34 @@
       "release": "3.1.3",
       "released": "2026-02-19T05:01:30Z",
       "sample": 34,
-      "closed": 33
-    }
-  ],
-  "audit": {
-    "registry": "PyPI",
-    "skipped": 0,
-    "packages": [
-      {
-        "package": "fastapi",
-        "repo": "fastapi/fastapi",
-        "status": "Recent",
-        "pushed": "2026-12-11T22:44:54Z",
-        "stars": 105361,
-        "license": "MIT"
-      },
-      {
-        "package": "Flask",
-        "repo": "pallets/flask",
-        "status": "Check activity",
-        "pushed": "2026-10-30T15:05:22Z",
-        "stars": 74616,
-        "license": "BSD-3-Clause"
-      },
-      {
-        "package": "requests",
-        "repo": "psf/requests",
-        "status": "Recent",
-        "pushed": "2026-12-07T16:54:11Z",
-        "stars": 54838,
-        "license": "Apache-2.0"
+      "closed": 33,
+      "reply": {
+        "probability": 0.3908,
+        "as_of": "2025-05-22",
+        "replay_pr": 5743,
+        "replies": 4.0,
+        "checked": 18.0,
+        "observed_interval": [
+          0.09,
+          0.4522
+        ],
+        "drivers": [
+          {
+            "label": "90-day reply rate",
+            "effect": -0.5675
+          },
+          {
+            "label": "Recent reply rate",
+            "effect": 0.285
+          },
+          {
+            "label": "Time since last reply",
+            "effect": 0.189
+          }
+        ],
+        "trained_before": "2025-03-25",
+        "reason": "Example from a past pull request."
       }
-    ]
-  }
+    }
+  ]
 }

@@ -9,3 +9,11 @@ __pycache__/
 *.db-*
 .bench/
 .ruff_cache/
+data/pr_responses.csv
+data/repo_coverage.csv
+data/*.csv.tmp
+data/recent.csv
+data/refresh-cache/
+candidate/
+.ipynb_checkpoints/
+.vscode/
